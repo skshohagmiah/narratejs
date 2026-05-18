@@ -81,11 +81,11 @@ const hues  = [210, 260, 320, 40, 160, 190]
 vals.forEach((v, i) => {
   rect({ id: `bar-${i}`, at: [startX + i*(bw+bg), baseY - (v*24)/2],
     width: bw, height: v*24, radius: 6,
-    color: `hsl(${hues[i]},68%,40%)`, animate: 'pop', animDuration: 0.28 + i*0.04 })
+    color: `hsl(${hues[i]},68%,40%)`, animate: 'pop', animDuration: 0.32, animDelay: i * 0.12 })
   text(String(v), { id: `bl-${i}`, at: [startX + i*(bw+bg), baseY - v*24 - 18],
-    size: 20, weight: '700', color: '#94a3b8', animate: 'fadein' })
+    size: 20, weight: '700', color: '#94a3b8', animate: 'fadein', animDelay: i * 0.12 })
 })
-wait(0.8)
+wait(1.4)
 
 let arr = [...vals]
 for (let j = 0; j < arr.length - 1; j++) {

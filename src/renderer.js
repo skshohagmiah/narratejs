@@ -73,41 +73,48 @@ export function startRender(canvas, opts = {}) {
   function addTween(tw) { tweens.push(tw) }
 
   function scheduleAnimIn(el, t) {
-    const anim = el.props.animate ?? 'fadein'
-    const dur  = el.props.animDuration ?? 0.45
+    const anim  = el.props.animate ?? 'fadein'
+    const dur   = el.props.animDuration ?? 0.45
+    const delay = el.props.animDelay   ?? 0     // stagger support
+    const st    = t + delay
 
     el.opacity = 0
     if (anim === 'pop') {
       el.scale = 0
-      addTween({ type:'opacity', element:el, from:0, to:1, duration:dur*0.6, startTime:t })
-      addTween({ type:'scale',   element:el, from:0, to:1, duration:dur, startTime:t, easing:'easeOutBack' })
+      addTween({ type:'opacity', element:el, from:0, to:1, duration:dur*0.6, startTime:st })
+      addTween({ type:'scale',   element:el, from:0, to:1, duration:dur, startTime:st, easing:'easeOutBack' })
     } else if (anim === 'slide') {
       const origY = el.y
       el.y = origY + 40
-      addTween({ type:'opacity', element:el, from:0, to:1, duration:dur, startTime:t })
-      addTween({ type:'posY',    element:el, from:origY+40, to:origY, duration:dur, startTime:t })
+      addTween({ type:'opacity', element:el, from:0, to:1, duration:dur, startTime:st })
+      addTween({ type:'posY',    element:el, from:origY+40, to:origY, duration:dur, startTime:st })
     } else if (anim === 'draw' || anim === 'write') {
       if (el.type === 'line' || el.type === 'arrow' || el.type === 'bezier') {
         el.drawProgress = 0
-        addTween({ type:'draw-progress', element:el, from:0, to:1, duration:dur, startTime:t })
+        addTween({ type:'draw-progress', element:el, from:0, to:1, duration:dur, startTime:st })
+        addTween({ type:'opacity', element:el, from:0, to:1, duration:0.15, startTime:st })
       } else if (el.type === 'text' || el.type === 'latex') {
+        // Visible immediately — content is revealed char-by-char via writeProgress
+        el.opacity = 1
         const n = (el.content ?? '').length
         el.writeProgress = 0
-        addTween({ type:'write-reveal', element:el, totalChars:n, duration:Math.max(dur, n*0.035), startTime:t })
+        addTween({ type:'write-reveal', element:el, totalChars:n, duration:Math.max(dur, n*0.04), startTime:st })
       } else {
-        addTween({ type:'opacity', element:el, from:0, to:1, duration:dur, startTime:t })
+        addTween({ type:'opacity', element:el, from:0, to:1, duration:dur, startTime:st })
       }
-    } else if (anim === 'type' && el.type === 'code') {
-      const n = (el.content ?? '').replace(/\n/g,'').length
+    } else if (anim === 'type') {
+      // Visible immediately — content typed out via typeProgress
+      el.opacity = 1
+      const raw = (el.content ?? '').length
       el.typeProgress = 0
-      addTween({ type:'type-reveal', element:el, totalChars:n, duration:Math.max(dur, n*0.025), startTime:t })
+      addTween({ type:'type-reveal', element:el, totalChars:raw, duration:Math.max(dur, raw*0.028), startTime:st })
     } else if (anim === 'zoom') {
       el.scale = 0.1
-      addTween({ type:'scale',   element:el, from:0.1, to:1, duration:dur, startTime:t, easing:'easeOutElastic' })
-      addTween({ type:'opacity', element:el, from:0, to:1, duration:dur*0.5, startTime:t })
+      addTween({ type:'scale',   element:el, from:0.1, to:1, duration:dur, startTime:st, easing:'easeOutElastic' })
+      addTween({ type:'opacity', element:el, from:0, to:1, duration:dur*0.5, startTime:st })
     } else {
       // fadein (default)
-      addTween({ type:'opacity', element:el, from:0, to:1, duration:dur, startTime:t })
+      addTween({ type:'opacity', element:el, from:0, to:1, duration:dur, startTime:st })
     }
   }
 
@@ -350,12 +357,15 @@ export function startRender(canvas, opts = {}) {
       case 'highlight': {
         const el = elements.get(event.element)
         if (!el) break
-        const orig = el.color
-        el.glow = true
-        addTween({ type:'color', element:el, to:event.color??'#f59e0b', duration:0.18, startTime:t })
+        // Use the stored base color so rapid re-highlights don't corrupt the revert target
+        const orig = el._baseColor ?? el.color
+        el._baseColor = el._baseColor ?? el.color   // freeze base on first highlight
+        el.glow  = true
+        el.color = event.color ?? '#f59e0b'          // instant color change
         if (event.duration) {
-          addTween({ type:'color', element:el, to:orig, duration:0.18, startTime:t+event.duration })
-          addTween({ type:'glow', element:el, to:false, duration:0.01, startTime:t+event.duration+0.2 })
+          addTween({ type:'color', element:el, to:orig, duration:0, startTime:t+event.duration })
+          addTween({ type:'glow',  element:el, to:false, duration:0.01, startTime:t+event.duration+0.05 })
+          addTween({ type:'clear-base-color', element:el, duration:0.01, startTime:t+event.duration+0.1 })
         }
         break
       }
@@ -547,10 +557,13 @@ export function startRender(canvas, opts = {}) {
           tw.element.rotation = lerp(tw.from, tw.to, applyEase('easeOutCubic', raw))
           break
         case 'color':
-          if (raw >= 1) tw.element.color = tw.to
+          tw.element.color = tw.to   // apply instantly on the first frame it's active
           break
         case 'glow':
           if (raw >= 1) { tw.element.glow = tw.to; if (tw.onComplete) tw.onComplete() }
+          break
+        case 'clear-base-color':
+          if (raw >= 1) tw.element._baseColor = undefined
           break
         case 'draw-progress':
           tw.element.drawProgress = lerp(tw.from, tw.to, applyEase('easeInOut', raw))
