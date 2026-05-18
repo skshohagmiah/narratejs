@@ -1,257 +1,220 @@
 import {
-  configure, text, rect, circle, connect, wait,
-  fadeout, render, highlight, annotate, move,
+  configure, text, rect, circle, line, arrow, connect,
+  code, latex, axes, plotFunction, plotData, numberLine,
+  wait, fadeout, render, highlight, annotate, move, scale,
+  rotate, shake, pulse, spotlight, zoomIn, zoomOut, pan,
+  focus, resetCamera, layout, morph, swap, group,
 } from './src/index.js'
 
-configure({
-  width: 1280,
-  height: 720,
-  background: '#0a0a18',
-})
+import { server, database, browser, cache, loadbalancer, user, users, container, mobile } from './diagrams/index.js'
 
-// ── Scene 1 · Title ──────────────────────────────────────────────────────────
+// ── configure ────────────────────────────────────────────────────────────────
+configure({ width: 1280, height: 720, background: '#0a0a18' })
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Scene 1 · Title
+// ═══════════════════════════════════════════════════════════════════════════════
 
 text('NarrateJS', {
-  id: 'title',
-  at: [0, -40],
-  size: 86,
-  weight: '800',
-  color: '#ffffff',
-  animate: 'slide',
+  id: 'title', at: [0, -50], size: 90, weight: '800', color: '#fff', animate: 'slide',
 })
-wait(0.35)
+wait(0.3)
+text('Like Manim — but for the web.', {
+  id: 'sub', at: [0, 48], size: 26, color: '#475569', animate: 'fadein', animDuration: 0.7,
+})
+wait(2)
+fadeout('all')
+wait(0.5)
 
-text('Write code.  Tell stories.  Export video.', {
-  id: 'subtitle',
-  at: [0, 52],
-  size: 26,
-  color: '#475569',
-  animate: 'fadein',
-  animDuration: 0.6,
-})
+// ═══════════════════════════════════════════════════════════════════════════════
+// Scene 2 · System Architecture
+// ═══════════════════════════════════════════════════════════════════════════════
+
+text('System Architecture', { at: [0, -300], size: 20, color: '#334155', animate: 'fadein' })
+wait(0.05)
+
+browser({ id: 'client', at: [-480, 0], label: 'Client', size: 'md', color: '#1e3a5f', animate: 'pop' })
+wait(0.2)
+loadbalancer({ id: 'lb', at: [-230, 0], label: 'Load Balancer', size: 'md', color: '#3b2a1a', animate: 'pop' })
+wait(0.2)
+server({ id: 'api', at: [20, 0], label: 'API Server', sublabel: '3× replicas', size: 'md', color: '#052e16', status: 'online', animate: 'pop' })
+wait(0.2)
+cache({ id: 'redis', at: [270, -120], label: 'Redis Cache', size: 'sm', color: '#2c1a00', animate: 'pop' })
+wait(0.1)
+database({ id: 'db', at: [270, 120], label: 'PostgreSQL', size: 'sm', color: '#1a0a2e', animate: 'pop' })
+wait(0.5)
+
+connect({ id: 'c1', from: 'client', to: 'lb',    label: 'HTTPS', color: '#3b82f6', flow: true,  animate: 'fadein' })
+wait(0.15)
+connect({ id: 'c2', from: 'lb',     to: 'api',   label: 'HTTP',  color: '#f59e0b', flow: true,  animate: 'fadein' })
+wait(0.15)
+connect({ id: 'c3', from: 'api',    to: 'redis', label: 'GET',   color: '#fb923c', flow: true,  animate: 'fadein' })
+wait(0.15)
+connect({ id: 'c4', from: 'api',    to: 'db',    label: 'SQL',   color: '#8b5cf6', flow: true,  animate: 'fadein' })
+wait(1.2)
+
+// Highlight cache hit
+highlight({ element: 'redis', color: '#fb923c', duration: 1.8 })
+wait(0.3)
+text('Cache hit · 0.3 ms', { id: 'stat', at: [270, -192], size: 13, color: '#fb923c', animate: 'fadein' })
 wait(2.2)
 fadeout('all')
 wait(0.6)
 
-// ── Scene 2 · System architecture diagram ───────────────────────────────────
+// ═══════════════════════════════════════════════════════════════════════════════
+// Scene 3 · Bubble sort — "just JavaScript"
+// ═══════════════════════════════════════════════════════════════════════════════
 
-text('A real-time request', {
-  id: 'caption',
-  at: [0, -285],
-  size: 20,
-  color: '#334155',
-  animate: 'fadein',
+text('Just JavaScript', { at: [0, -260], size: 50, weight: '800', color: '#fff', animate: 'slide' })
+wait(0.35)
+text('Loops, conditions, functions — it all works naturally.', {
+  at: [0, -200], size: 20, color: '#475569', animate: 'fadein',
 })
-wait(0.1)
+wait(0.6)
 
-// ── Nodes ──
+const vals  = [5, 2, 8, 1, 7, 3]
+const bw    = 78, bg = 14
+const startX = -(vals.length*(bw+bg)-bg) / 2 + bw/2
+const baseY = 60
+const hues  = [210, 260, 320, 40, 160, 190]
 
-rect({
-  id: 'browser',
-  at: [-470, 0],
-  width: 180, height: 82, radius: 14,
-  color: '#1e3a5f',
-  border: { color: 'rgba(96,165,250,0.3)', width: 1 },
-  animate: 'pop',
+vals.forEach((v, i) => {
+  rect({ id: `bar-${i}`, at: [startX + i*(bw+bg), baseY - (v*24)/2],
+    width: bw, height: v*24, radius: 6,
+    color: `hsl(${hues[i]},68%,40%)`, animate: 'pop', animDuration: 0.28 + i*0.04 })
+  text(String(v), { id: `bl-${i}`, at: [startX + i*(bw+bg), baseY - v*24 - 18],
+    size: 20, weight: '700', color: '#94a3b8', animate: 'fadein' })
 })
-text('Browser', {
-  id: 'browser-lbl',
-  at: [-470, 0],
-  size: 20, weight: '600', color: '#93c5fd',
-  animate: 'fadein', animDuration: 0.3,
-})
-wait(0.25)
-
-rect({
-  id: 'lb',
-  at: [-210, 0],
-  width: 170, height: 82, radius: 14,
-  color: '#312e2e',
-  border: { color: 'rgba(251,191,36,0.3)', width: 1 },
-  animate: 'pop',
-})
-text('Load Balancer', {
-  id: 'lb-lbl',
-  at: [-210, 0],
-  size: 18, weight: '600', color: '#fbbf24',
-  animate: 'fadein', animDuration: 0.3,
-})
-wait(0.25)
-
-rect({
-  id: 'api',
-  at: [60, 0],
-  width: 170, height: 82, radius: 14,
-  color: '#052e16',
-  border: { color: 'rgba(52,211,153,0.3)', width: 1 },
-  animate: 'pop',
-})
-text('API Server', {
-  id: 'api-lbl',
-  at: [60, 0],
-  size: 20, weight: '600', color: '#34d399',
-  animate: 'fadein', animDuration: 0.3,
-})
-wait(0.25)
-
-// Cache — upper right
-rect({
-  id: 'cache',
-  at: [320, -130],
-  width: 160, height: 76, radius: 14,
-  color: '#2c1a00',
-  border: { color: 'rgba(251,146,60,0.3)', width: 1 },
-  animate: 'pop',
-})
-text('Cache', {
-  id: 'cache-lbl',
-  at: [320, -130],
-  size: 20, weight: '600', color: '#fb923c',
-  animate: 'fadein', animDuration: 0.3,
-})
-wait(0.2)
-
-// Database — lower right
-rect({
-  id: 'db',
-  at: [320, 110],
-  width: 160, height: 76, radius: 14,
-  color: '#1a0a2e',
-  border: { color: 'rgba(167,139,250,0.3)', width: 1 },
-  animate: 'pop',
-})
-text('Database', {
-  id: 'db-lbl',
-  at: [320, 110],
-  size: 20, weight: '600', color: '#a78bfa',
-  animate: 'fadein', animDuration: 0.3,
-})
-wait(0.55)
-
-// ── Connections ──
-
-connect({
-  id: 'c-browser-lb',
-  from: 'browser', to: 'lb',
-  label: 'HTTPS', color: '#3b82f6',
-  flow: true, animate: 'fadein',
-})
-wait(0.2)
-
-connect({
-  id: 'c-lb-api',
-  from: 'lb', to: 'api',
-  label: 'HTTP', color: '#f59e0b',
-  flow: true, animate: 'fadein',
-})
-wait(0.2)
-
-connect({
-  id: 'c-api-cache',
-  from: 'api', to: 'cache',
-  label: 'GET', color: '#fb923c',
-  flow: true, animate: 'fadein',
-})
-wait(0.2)
-
-connect({
-  id: 'c-api-db',
-  from: 'api', to: 'db',
-  label: 'SQL', color: '#8b5cf6',
-  flow: true, animate: 'fadein',
-})
-wait(1.2)
-
-// ── Highlight the cache as a hit ──
-
-highlight({ element: 'cache', color: '#fb923c', duration: 2 })
-wait(0.3)
-
-text('Cache hit  ↗  0.3ms', {
-  id: 'stat',
-  at: [320, -192],
-  size: 14, weight: '600', color: '#fb923c',
-  animate: 'fadein', animDuration: 0.3,
-})
-wait(2.2)
-
-fadeout('all')
 wait(0.8)
 
-// ── Scene 3 · "Just JavaScript" ─────────────────────────────────────────────
+let arr = [...vals]
+for (let j = 0; j < arr.length - 1; j++) {
+  highlight({ element: `bar-${j}`,     color: '#f87171', duration: 0.32 })
+  highlight({ element: `bar-${j + 1}`, color: '#f87171', duration: 0.32 })
+  wait(0.2)
+  if (arr[j] > arr[j + 1]) {
+    const xA = startX + j*(bw+bg), xB = startX + (j+1)*(bw+bg)
+    move({ element: `bar-${j}`,     to: [xB, baseY - (arr[j]    *24)/2], duration: 0.3 })
+    move({ element: `bar-${j + 1}`, to: [xA, baseY - (arr[j+1]  *24)/2], duration: 0.3 })
+    move({ element: `bl-${j}`,     to: [xB, baseY - arr[j]    *24 - 18], duration: 0.3 })
+    move({ element: `bl-${j + 1}`, to: [xA, baseY - arr[j+1]  *24 - 18], duration: 0.3 })
+    ;[arr[j], arr[j+1]] = [arr[j+1], arr[j]]
+    wait(0.36)
+  }
+}
+highlight({ element: `bar-${arr.length - 1}`, color: '#4ade80', duration: 99 })
+wait(1.8)
+fadeout('all')
+wait(0.6)
 
-text('Just JavaScript', {
-  id: 'code-title',
-  at: [0, -220],
-  size: 46, weight: '800', color: '#fff',
-  animate: 'slide',
+// ═══════════════════════════════════════════════════════════════════════════════
+// Scene 4 · Code block with syntax highlighting
+// ═══════════════════════════════════════════════════════════════════════════════
+
+text('Code', { at: [0, -275], size: 50, weight: '800', color: '#fff', animate: 'slide' })
+wait(0.4)
+
+code(
+`function binarySearch(arr, target) {
+  let left = 0, right = arr.length - 1
+  while (left <= right) {
+    const mid = Math.floor((left + right) / 2)
+    if (arr[mid] === target) return mid
+    if (arr[mid] < target) left = mid + 1
+    else right = mid - 1
+  }
+  return -1
+}`, {
+  id: 'snippet', at: [0, 30],
+  language: 'javascript', theme: 'dracula',
+  size: 18, highlight: [4, 5, 6],
+  animate: 'type', animDuration: 0.3,
+})
+wait(4)
+fadeout('all')
+wait(0.6)
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Scene 5 · Math — axes + plotFunction
+// ═══════════════════════════════════════════════════════════════════════════════
+
+text('Math & Plots', { at: [0, -290], size: 50, weight: '800', color: '#fff', animate: 'slide' })
+wait(0.4)
+
+axes({
+  id: 'ax', at: [0, 20],
+  x: { from: -4, to: 4, label: 'x', ticks: 1 },
+  y: { from: -2, to: 10, label: 'y', ticks: 2 },
+  width: 600, height: 420,
+  animate: 'fadein',
 })
 wait(0.4)
 
-text('Loops, conditions, functions — everything works naturally.', {
-  at: [0, -158],
-  size: 20, color: '#475569',
-  animate: 'fadein',
-})
+plotFunction({ id: 'p1', on: 'ax', fn: x => x * x, color: '#3b82f6', label: 'y = x²', animate: true })
+wait(1)
+plotFunction({ id: 'p2', on: 'ax', fn: x => Math.sin(x) * 3 + 4, color: '#f59e0b', label: '3sin(x)+4', animate: true })
+wait(1)
+plotFunction({ id: 'p3', on: 'ax', fn: x => -x * x + 8, color: '#10b981', label: '-x²+8', animate: true })
+wait(2)
+fadeout('all')
 wait(0.6)
 
-// Bubble-sort bars
-const values = [5, 2, 8, 1, 7, 3]
-const barW   = 80, gap = 16, total = values.length * (barW + gap) - gap
-const startX = -total / 2 + barW / 2
-const baseY  = 60
+// ═══════════════════════════════════════════════════════════════════════════════
+// Scene 6 · LaTeX equation
+// ═══════════════════════════════════════════════════════════════════════════════
 
-const hues = [210, 260, 320, 40, 160, 190]
-values.forEach((v, i) => {
-  rect({
-    id: `bar-${i}`,
-    at: [startX + i * (barW + gap), baseY - (v * 22) / 2],
-    width: barW,
-    height: v * 22,
-    radius: 6,
-    color: `hsl(${hues[i]}, 70%, 42%)`,
-    animate: 'pop',
-    animDuration: 0.3 + i * 0.04,
-  })
-  text(String(v), {
-    id: `label-${i}`,
-    at: [startX + i * (barW + gap), baseY - v * 22 - 16],
-    size: 18, weight: '700', color: '#94a3b8',
-    animate: 'fadein', animDuration: 0.2,
-  })
+text('LaTeX', { at: [0, -290], size: 50, weight: '800', color: '#fff', animate: 'slide' })
+wait(0.4)
+
+latex('\\int_{-\\infty}^{\\infty} e^{-x^2}\\,dx = \\sqrt{\\pi}', {
+  id: 'eq1', at: [0, -60], size: 80, color: 'white', animate: 'write',
 })
+wait(1)
+latex('E = mc^2', {
+  id: 'eq2', at: [0, 60], size: 80, color: '#60a5fa', animate: 'write',
+})
+wait(1)
+latex('\\sum_{n=1}^{\\infty} \\frac{1}{n^2} = \\frac{\\pi^2}{6}', {
+  id: 'eq3', at: [0, 180], size: 80, color: '#34d399', animate: 'write',
+})
+wait(2.5)
+fadeout('all')
+wait(0.6)
 
-wait(0.9)
+// ═══════════════════════════════════════════════════════════════════════════════
+// Scene 7 · Effects showcase
+// ═══════════════════════════════════════════════════════════════════════════════
 
-// One pass of bubble sort (animated)
-let arr = [...values]
-for (let j = 0; j < arr.length - 1; j++) {
-  highlight({ element: `bar-${j}`,     color: '#f87171', duration: 0.35 })
-  highlight({ element: `bar-${j + 1}`, color: '#f87171', duration: 0.35 })
-  wait(0.22)
+text('Effects', { at: [0, -280], size: 50, weight: '800', color: '#fff', animate: 'slide' })
+wait(0.3)
 
-  if (arr[j] > arr[j + 1]) {
-    // Swap bars visually
-    const xA = startX + j       * (barW + gap)
-    const xB = startX + (j + 1) * (barW + gap)
+circle({ id: 'ec1', at: [-350, 0], radius: 55, color: '#3b82f6', animate: 'pop' })
+text('pop',   { at: [-350, 80],  size: 16, color: '#64748b', animate: 'fadein' })
+wait(0.15)
+circle({ id: 'ec2', at: [-170, 0], radius: 55, color: '#8b5cf6', animate: 'pop' })
+text('shake', { at: [-170, 80], size: 16, color: '#64748b', animate: 'fadein' })
+wait(0.15)
+circle({ id: 'ec3', at: [10, 0],   radius: 55, color: '#10b981', animate: 'pop' })
+text('pulse', { at: [10, 80],   size: 16, color: '#64748b', animate: 'fadein' })
+wait(0.15)
+circle({ id: 'ec4', at: [190, 0],  radius: 55, color: '#f59e0b', animate: 'pop' })
+text('highlight', { at: [190, 80], size: 16, color: '#64748b', animate: 'fadein' })
+wait(0.15)
+circle({ id: 'ec5', at: [370, 0],  radius: 55, color: '#ef4444', animate: 'pop' })
+text('zoom', { at: [370, 80],   size: 16, color: '#64748b', animate: 'fadein' })
+wait(0.8)
 
-    move({ element: `bar-${j}`,     to: [xB, baseY - (arr[j]     * 22) / 2], duration: 0.32 })
-    move({ element: `bar-${j + 1}`, to: [xA, baseY - (arr[j + 1] * 22) / 2], duration: 0.32 })
-    move({ element: `label-${j}`,     to: [xB, baseY - arr[j]     * 22 - 16], duration: 0.32 })
-    move({ element: `label-${j + 1}`, to: [xA, baseY - arr[j + 1] * 22 - 16], duration: 0.32 })
-
-    ;[arr[j], arr[j + 1]] = [arr[j + 1], arr[j]]
-    wait(0.38)
-  }
-}
-
-// Light up sorted bar at end of pass
-highlight({ element: `bar-${arr.length - 1}`, color: '#4ade80', duration: 99 })
-wait(1.8)
+shake({ element: 'ec2', amplitude: 10 })
+pulse({ element: 'ec3', amplitude: 0.22, frequency: 2, duration: 3 })
+highlight({ element: 'ec4', color: '#fbbf24', duration: 2 })
+wait(0.5)
+spotlight({ element: 'ec5', radius: 90, duration: 2 })
+wait(2.2)
 
 fadeout('all')
-wait(0.7)
+wait(0.6)
 
-// ── Loop back ────────────────────────────────────────────────────────────────
-
+// ═══════════════════════════════════════════════════════════════════════════════
+// loop
+// ═══════════════════════════════════════════════════════════════════════════════
 render('#canvas', { loop: true })

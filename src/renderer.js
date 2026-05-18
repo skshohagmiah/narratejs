@@ -1,296 +1,36 @@
 import { timeline } from './timeline.js'
+import { drawCircle, drawEllipse, drawRect, drawPolygon, drawStar, drawBezier, drawPath,
+         drawText, drawLine, drawArrow, drawConnect, drawAnnotate,
+         setDash, arrowTip, edgePoint, roundRectPath } from './draw/basic.js'
+import { drawCode } from './draw/code.js'
+import { drawDiagram } from './draw/diagram.js'
+import { drawAxes, drawPlot, drawPlotData, drawNumberLine, drawMathGrid, drawVectorField } from './draw/math.js'
+import { startRecording, stopRecording, captureFrame } from './export.js'
 
-// ── Easing ────────────────────────────────────────────────────────────────────
+// ── Easing library ────────────────────────────────────────────────────────────
 
-function easeOutCubic(t)    { return 1 - Math.pow(1 - t, 3) }
-function easeOutBack(t)     { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2) }
-function easeInOutCubic(t)  { return t < 0.5 ? 4*t*t*t : 1 - Math.pow(-2*t+2, 3)/2 }
-function lerp(a, b, t)      { return a + (b - a) * t }
-
-function applyEasing(name, t) {
-  if (name === 'ease-in-out') return easeInOutCubic(t)
-  if (name === 'linear')      return t
-  return easeOutCubic(t)
+const ease = {
+  linear:       t => t,
+  easeIn:       t => t * t,
+  easeOut:      t => 1 - (1-t)**2,
+  easeInOut:    t => t < .5 ? 2*t*t : 1 - (-2*t+2)**2/2,
+  easeOutCubic: t => 1 - (1-t)**3,
+  easeOutBack:  t => { const c = 1.70158; return 1+(c+1)*(t-1)**3+c*(t-1)**2 },
+  easeOutElastic: t => {
+    if (t === 0 || t === 1) return t
+    return Math.pow(2,-10*t)*Math.sin((t*10-0.75)*(2*Math.PI)/3)+1
+  },
+  easeOutBounce: t => {
+    if (t < 1/2.75)      return 7.5625*t*t
+    if (t < 2/2.75)      return 7.5625*(t-1.5/2.75)**2+0.75
+    if (t < 2.5/2.75)    return 7.5625*(t-2.25/2.75)**2+0.9375
+    return 7.5625*(t-2.625/2.75)**2+0.984375
+  },
 }
+function applyEase(name, t) { return (ease[name] ?? ease.easeOutCubic)(Math.min(1, Math.max(0, t))) }
+function lerp(a, b, t) { return a + (b-a)*t }
 
-// ── Geometry helpers ──────────────────────────────────────────────────────────
-
-function resolveAt(at, cfg) {
-  if (!at || at === 'center') return [0, 0]
-  if (at === 'top')    return [0, -(cfg.height / 2) + 80]
-  if (at === 'bottom') return [0,  (cfg.height / 2) - 80]
-  return at
-}
-
-// Find where a line from element center at `angle` hits the element boundary
-function edgePoint(el, angle) {
-  if (el.type === 'circle') {
-    const r = (el.props.radius ?? 50) * el.scale
-    return [el.x + Math.cos(angle) * r, el.y + Math.sin(angle) * r]
-  }
-  const w = ((el.props.width  ?? 120) * el.scale) / 2
-  const h = ((el.props.height ??  80) * el.scale) / 2
-  const cosA = Math.cos(angle), sinA = Math.sin(angle)
-  const tx = cosA !== 0 ? w / Math.abs(cosA) : Infinity
-  const ty = sinA !== 0 ? h / Math.abs(sinA) : Infinity
-  const t  = Math.min(tx, ty)
-  return [el.x + cosA * t, el.y + sinA * t]
-}
-
-// ── Drawing primitives ────────────────────────────────────────────────────────
-
-function roundRect(ctx, x, y, w, h, r) {
-  const cr = Math.min(r, w / 2, h / 2)
-  ctx.moveTo(x + cr, y)
-  ctx.lineTo(x + w - cr, y)
-  ctx.arcTo(x + w, y,     x + w, y + cr,     cr)
-  ctx.lineTo(x + w, y + h - cr)
-  ctx.arcTo(x + w, y + h, x + w - cr, y + h, cr)
-  ctx.lineTo(x + cr, y + h)
-  ctx.arcTo(x,     y + h, x,     y + h - cr, cr)
-  ctx.lineTo(x,     y + cr)
-  ctx.arcTo(x,     y,     x + cr, y,          cr)
-  ctx.closePath()
-}
-
-function setDash(ctx, style) {
-  if (style === 'dashed') ctx.setLineDash([8, 4])
-  else if (style === 'dotted') ctx.setLineDash([2, 4])
-  else ctx.setLineDash([])
-}
-
-function arrowHead(ctx, tx, ty, angle, size = 13) {
-  ctx.beginPath()
-  ctx.moveTo(tx, ty)
-  ctx.lineTo(tx - size * Math.cos(angle - 0.38), ty - size * Math.sin(angle - 0.38))
-  ctx.lineTo(tx - size * Math.cos(angle + 0.38), ty - size * Math.sin(angle + 0.38))
-  ctx.closePath()
-  ctx.fill()
-}
-
-// ── Element drawers ───────────────────────────────────────────────────────────
-
-function drawCircle(ctx, el, cfg) {
-  const r = (el.props.radius ?? 50) * el.scale
-  ctx.save()
-  ctx.translate(el.x, el.y)
-  if (el.glow) {
-    ctx.shadowColor = el.color
-    ctx.shadowBlur  = 24
-  }
-  ctx.beginPath()
-  ctx.arc(0, 0, r, 0, Math.PI * 2)
-  ctx.fillStyle = el.color
-  ctx.fill()
-  if (el.props.border) {
-    ctx.strokeStyle = el.props.border.color ?? 'white'
-    ctx.lineWidth   = el.props.border.width ?? 2
-    ctx.stroke()
-  }
-  ctx.restore()
-}
-
-function drawRect(ctx, el, cfg) {
-  const w = (el.props.width  ?? 160) * el.scale
-  const h = (el.props.height ??  80) * el.scale
-  const r = el.props.radius ?? 0
-  const x = el.x - w / 2
-  const y = el.y - h / 2
-
-  ctx.save()
-  if (el.glow) {
-    ctx.shadowColor = el.color
-    ctx.shadowBlur  = 28
-  }
-  ctx.beginPath()
-  if (r > 0) roundRect(ctx, x, y, w, h, r)
-  else       ctx.rect(x, y, w, h)
-  ctx.fillStyle = el.color
-  ctx.fill()
-  if (el.props.border) {
-    ctx.strokeStyle = el.props.border.color ?? 'rgba(255,255,255,0.25)'
-    ctx.lineWidth   = el.props.border.width ?? 1
-    ctx.stroke()
-  }
-  ctx.restore()
-}
-
-function drawText(ctx, el, cfg) {
-  const { size = 28, weight = 'normal', font } = el.props
-  ctx.save()
-  ctx.translate(el.x, el.y)
-  ctx.scale(el.scale, el.scale)
-  ctx.font          = `${weight} ${size}px ${font ?? cfg.defaultFont}`
-  ctx.fillStyle     = el.color
-  ctx.textAlign     = 'center'
-  ctx.textBaseline  = 'middle'
-  ctx.fillText(el.content, 0, 0)
-  ctx.restore()
-}
-
-function drawLine(ctx, el) {
-  const { from, to, width: lw = 2, style = 'solid' } = el.props
-  ctx.save()
-  setDash(ctx, style)
-  ctx.strokeStyle = el.color
-  ctx.lineWidth   = lw
-  ctx.beginPath()
-  ctx.moveTo(from[0], from[1])
-  ctx.lineTo(to[0],   to[1])
-  ctx.stroke()
-  ctx.setLineDash([])
-  ctx.restore()
-}
-
-function drawArrow(ctx, el) {
-  const { from, to, width: lw = 2, style = 'solid', label } = el.props
-  const [fx, fy] = from
-  const [tx, ty] = to
-  const angle    = Math.atan2(ty - fy, tx - fx)
-  const hl       = 13
-
-  ctx.save()
-  setDash(ctx, style)
-  ctx.strokeStyle = el.color
-  ctx.fillStyle   = el.color
-  ctx.lineWidth   = lw
-  ctx.beginPath()
-  ctx.moveTo(fx, fy)
-  ctx.lineTo(tx - Math.cos(angle) * hl, ty - Math.sin(angle) * hl)
-  ctx.stroke()
-  ctx.setLineDash([])
-  arrowHead(ctx, tx, ty, angle, hl)
-
-  if (label) {
-    const mx = (fx + tx) / 2, my = (fy + ty) / 2
-    ctx.font          = '12px sans-serif'
-    ctx.fillStyle     = 'rgba(255,255,255,0.65)'
-    ctx.textAlign     = 'center'
-    ctx.textBaseline  = 'middle'
-    ctx.fillText(label, mx - Math.sin(angle) * 16, my + Math.cos(angle) * 16)
-  }
-  ctx.restore()
-}
-
-function drawConnect(ctx, el, elements, cfg, currentTime) {
-  const { from: fromId, to: toId, label, style = 'straight', flow = false } = el.props
-  const fromEl = elements.get(fromId)
-  const toEl   = elements.get(toId)
-  if (!fromEl || !toEl) return
-
-  const angle = Math.atan2(toEl.y - fromEl.y, toEl.x - fromEl.x)
-  const [sx, sy] = edgePoint(fromEl,  angle)
-  const [ex, ey] = edgePoint(toEl,    angle + Math.PI)
-  const hl       = 14
-  const lw       = el.props.width ?? 2
-
-  const endLineX = ex - Math.cos(angle) * hl
-  const endLineY = ey - Math.sin(angle) * hl
-
-  ctx.save()
-  ctx.strokeStyle = el.color
-  ctx.fillStyle   = el.color
-  ctx.lineWidth   = lw
-
-  if (style === 'curved') {
-    const dist = Math.hypot(toEl.x - fromEl.x, toEl.y - fromEl.y)
-    const cpX  = (sx + endLineX) / 2 - Math.sin(angle) * dist * 0.2
-    const cpY  = (sy + endLineY) / 2 + Math.cos(angle) * dist * 0.2
-    ctx.beginPath()
-    ctx.moveTo(sx, sy)
-    ctx.quadraticCurveTo(cpX, cpY, endLineX, endLineY)
-    ctx.stroke()
-  } else {
-    setDash(ctx, style === 'dashed' ? 'dashed' : 'solid')
-    ctx.beginPath()
-    ctx.moveTo(sx, sy)
-    ctx.lineTo(endLineX, endLineY)
-    ctx.stroke()
-    ctx.setLineDash([])
-  }
-
-  arrowHead(ctx, ex, ey, angle, hl)
-
-  // Flowing dots along the path
-  if (flow && el.visible) {
-    const numDots = 4
-    for (let i = 0; i < numDots; i++) {
-      const t = ((el.flowOffset ?? 0) + i / numDots) % 1
-      ctx.beginPath()
-      ctx.arc(lerp(sx, ex, t), lerp(sy, ey, t), 3.5, 0, Math.PI * 2)
-      ctx.fillStyle = 'rgba(255,255,255,0.85)'
-      ctx.fill()
-    }
-  }
-
-  if (label) {
-    const mx = (sx + ex) / 2, my = (sy + ey) / 2
-    ctx.font          = `600 13px ${cfg.defaultFont}`
-    ctx.fillStyle     = 'rgba(255,255,255,0.6)'
-    ctx.textAlign     = 'center'
-    ctx.textBaseline  = 'middle'
-    ctx.fillText(label, mx - Math.sin(angle) * 18, my + Math.cos(angle) * 18)
-  }
-
-  ctx.restore()
-}
-
-function drawAnnotate(ctx, el, elements, cfg) {
-  const target = elements.get(el.props.element)
-  if (!target) return
-  const dir = el.props.direction ?? 'top'
-  const offsets = { top: [0, -60], bottom: [0, 60], left: [-80, 0], right: [80, 0] }
-  const [ox, oy] = offsets[dir] ?? [0, -60]
-  const lx = target.x + ox, ly = target.y + oy
-
-  ctx.save()
-  ctx.translate(lx, ly)
-  ctx.scale(el.scale, el.scale)
-  ctx.font          = `600 14px ${cfg.defaultFont}`
-  ctx.fillStyle     = el.color
-  ctx.textAlign     = 'center'
-  ctx.textBaseline  = 'middle'
-  // Small bubble background
-  const pad = 8
-  const tw  = ctx.measureText(el.props.label).width
-  ctx.fillStyle = 'rgba(0,0,0,0.55)'
-  roundRect(ctx, -(tw / 2 + pad), -12, tw + pad * 2, 24, 6)
-  ctx.fill()
-  ctx.fillStyle = el.color
-  ctx.fillText(el.props.label, 0, 0)
-  ctx.restore()
-}
-
-// ── Tween helpers ─────────────────────────────────────────────────────────────
-
-function addTween(tweens, tween) {
-  tweens.push(tween)
-}
-
-function scheduleAnimIn(el, currentTime, tweens) {
-  const anim     = el.props.animate ?? 'fadein'
-  const duration = el.props.animDuration ?? 0.45
-
-  if (anim === 'pop') {
-    addTween(tweens, { type: 'opacity', element: el, from: 0, to: 1, duration: duration * 0.6, startTime: currentTime })
-    el.scale = 0
-    addTween(tweens, { type: 'scale',   element: el, from: 0, to: 1, duration, startTime: currentTime, easing: 'outBack' })
-  } else if (anim === 'slide') {
-    const origY = el.y
-    el.y = origY + 35
-    addTween(tweens, { type: 'opacity', element: el, from: 0, to: 1, duration, startTime: currentTime })
-    addTween(tweens, { type: 'posY',    element: el, from: origY + 35, to: origY, duration, startTime: currentTime })
-  } else {
-    // fadein (default)
-    addTween(tweens, { type: 'opacity', element: el, from: 0, to: 1, duration, startTime: currentTime })
-  }
-}
-
-function scheduleFadeout(el, currentTime, tweens, duration = 0.45) {
-  addTween(tweens, { type: 'fadeout', element: el, duration, startTime: currentTime })
-}
-
-// ── Main render entry ─────────────────────────────────────────────────────────
+// ── Entry point ───────────────────────────────────────────────────────────────
 
 export function startRender(canvas, opts = {}) {
   const { config, events } = timeline
@@ -303,18 +43,146 @@ export function startRender(canvas, opts = {}) {
   canvas.style.height = config.height + 'px'
   ctx.scale(dpr, dpr)
 
-  const sorted = [...events].sort((a, b) => a.time - b.time)
-  const totalDuration = (sorted.at(-1)?.time ?? 0) + 2
+  const sorted = [...events].sort((a,b) => a.time - b.time)
+  const totalDur = (sorted.at(-1)?.time ?? 0) + 2.5
+  const looping  = opts.loop !== false
 
-  /** @type {Map<string, object>} */
-  const elements  = new Map()
-  const tweens    = []
-  let nextIdx     = 0
-  let startTs     = null
-  let rafId       = null
-  const looping   = opts.loop !== false
+  // ── State ──────────────────────────────────────────────────────────────────
 
-  // ── Event processor ─────────────────────────────────────────────────────────
+  const elements = new Map()   // id -> element
+  const groups   = new Map()   // groupId -> Set of element ids
+  const tweens   = []
+
+  // Viewport / camera
+  const vp = { x: 0, y: 0, scale: 1,
+               tweenX: 0, tweenY: 0, tweenScale: 1 }
+
+  // Spotlight
+  const sl = { active: false, element: null, radius: 200, opacity: 0.78 }
+
+  // Export
+  let recorder = null
+  let exportFrameAt = null
+
+  let nextIdx  = 0
+  let startTs  = null
+  let rafId    = null
+
+  // ── Tween helpers ──────────────────────────────────────────────────────────
+
+  function addTween(tw) { tweens.push(tw) }
+
+  function scheduleAnimIn(el, t) {
+    const anim = el.props.animate ?? 'fadein'
+    const dur  = el.props.animDuration ?? 0.45
+
+    el.opacity = 0
+    if (anim === 'pop') {
+      el.scale = 0
+      addTween({ type:'opacity', element:el, from:0, to:1, duration:dur*0.6, startTime:t })
+      addTween({ type:'scale',   element:el, from:0, to:1, duration:dur, startTime:t, easing:'easeOutBack' })
+    } else if (anim === 'slide') {
+      const origY = el.y
+      el.y = origY + 40
+      addTween({ type:'opacity', element:el, from:0, to:1, duration:dur, startTime:t })
+      addTween({ type:'posY',    element:el, from:origY+40, to:origY, duration:dur, startTime:t })
+    } else if (anim === 'draw' || anim === 'write') {
+      if (el.type === 'line' || el.type === 'arrow' || el.type === 'bezier') {
+        el.drawProgress = 0
+        addTween({ type:'draw-progress', element:el, from:0, to:1, duration:dur, startTime:t })
+      } else if (el.type === 'text' || el.type === 'latex') {
+        const n = (el.content ?? '').length
+        el.writeProgress = 0
+        addTween({ type:'write-reveal', element:el, totalChars:n, duration:Math.max(dur, n*0.035), startTime:t })
+      } else {
+        addTween({ type:'opacity', element:el, from:0, to:1, duration:dur, startTime:t })
+      }
+    } else if (anim === 'type' && el.type === 'code') {
+      const n = (el.content ?? '').replace(/\n/g,'').length
+      el.typeProgress = 0
+      addTween({ type:'type-reveal', element:el, totalChars:n, duration:Math.max(dur, n*0.025), startTime:t })
+    } else if (anim === 'zoom') {
+      el.scale = 0.1
+      addTween({ type:'scale',   element:el, from:0.1, to:1, duration:dur, startTime:t, easing:'easeOutElastic' })
+      addTween({ type:'opacity', element:el, from:0, to:1, duration:dur*0.5, startTime:t })
+    } else {
+      // fadein (default)
+      addTween({ type:'opacity', element:el, from:0, to:1, duration:dur, startTime:t })
+    }
+  }
+
+  function scheduleFadeout(el, t, dur = 0.45) {
+    addTween({ type:'fadeout', element:el, duration:dur, startTime:t })
+  }
+
+  function resolveAt(at) {
+    if (!at || at === 'center')     return [0, 0]
+    if (at === 'top')               return [0, -(config.height/2)+80]
+    if (at === 'bottom')            return [0,  (config.height/2)-80]
+    if (at === 'top-left')          return [-(config.width/2)+80, -(config.height/2)+80]
+    if (at === 'top-right')         return [ (config.width/2)-80, -(config.height/2)+80]
+    if (at === 'bottom-left')       return [-(config.width/2)+80,  (config.height/2)-80]
+    if (at === 'bottom-right')      return [ (config.width/2)-80,  (config.height/2)-80]
+    if (at === 'left')              return [-(config.width/2)+80, 0]
+    if (at === 'right')             return [ (config.width/2)-80, 0]
+    return at
+  }
+
+  // ── Layout calculator ──────────────────────────────────────────────────────
+
+  function applyLayout(event, t) {
+    const { type, elements: ids, gap = 140, align = 'center', cols, radius: circR = 200, positions, origin } = event
+
+    if (type === 'custom') {
+      for (const [id, pos] of Object.entries(positions ?? {})) {
+        const el = elements.get(id)
+        if (!el) continue
+        const [tx, ty] = resolveAt(pos)
+        addTween({ type:'posXY', element:el, fromX:el.x, fromY:el.y, toX:tx, toY:ty, duration:0.6, startTime:t })
+      }
+      return
+    }
+
+    const elList = (ids ?? []).map(id => elements.get(id)).filter(Boolean)
+    if (!elList.length) return
+
+    if (type === 'horizontal') {
+      const totalW = (elList.length-1) * gap
+      elList.forEach((el, i) => {
+        const tx = -totalW/2 + i*gap
+        addTween({ type:'posXY', element:el, fromX:el.x, fromY:el.y, toX:tx, toY:0, duration:0.6, startTime:t })
+      })
+    } else if (type === 'vertical') {
+      const totalH = (elList.length-1) * gap
+      elList.forEach((el, i) => {
+        const ty = -totalH/2 + i*gap
+        addTween({ type:'posXY', element:el, fromX:el.x, fromY:el.y, toX:0, toY:ty, duration:0.6, startTime:t })
+      })
+    } else if (type === 'grid') {
+      const ncols = cols ?? Math.ceil(Math.sqrt(elList.length))
+      const nrows = Math.ceil(elList.length / ncols)
+      const ox = origin?.[0] ?? -(ncols-1)*gap/2
+      const oy = origin?.[1] ?? -(nrows-1)*gap/2
+      elList.forEach((el, i) => {
+        const col = i % ncols, row = Math.floor(i/ncols)
+        addTween({ type:'posXY', element:el, fromX:el.x, fromY:el.y, toX:ox+col*gap, toY:oy+row*gap, duration:0.6, startTime:t })
+      })
+    } else if (type === 'circular') {
+      elList.forEach((el, i) => {
+        const angle = (i/elList.length)*Math.PI*2 - Math.PI/2
+        addTween({ type:'posXY', element:el, fromX:el.x, fromY:el.y, toX:Math.cos(angle)*circR, toY:Math.sin(angle)*circR, duration:0.6, startTime:t })
+      })
+    } else if (type === 'tree') {
+      // Simple binary-tree layout — left half / right half recursion
+      const mid = Math.floor(elList.length/2)
+      const totalW = (elList.length-1)*gap
+      elList.forEach((el, i) => {
+        addTween({ type:'posXY', element:el, fromX:el.x, fromY:el.y, toX:-totalW/2+i*gap, toY:0, duration:0.6, startTime:t })
+      })
+    }
+  }
+
+  // ── Event processor ────────────────────────────────────────────────────────
 
   function processEvents(t) {
     while (nextIdx < sorted.length && sorted[nextIdx].time <= t) {
@@ -323,128 +191,148 @@ export function startRender(canvas, opts = {}) {
     }
   }
 
+  function makeEl(partial) {
+    return {
+      opacity: 0, scale: 1, rotation: 0, shakeX: 0,
+      visible: true, glow: false, zIndex: elements.size,
+      flowOffset: 0, drawProgress: undefined, writeProgress: undefined, typeProgress: undefined,
+      plotProgress: 0,
+      ...partial,
+    }
+  }
+
   function handle(event, t) {
-    switch (event.type) {
+    const { type } = event
 
-      case 'circle':
-      case 'rect': {
-        const pos = resolveAt(event.props.at, config)
-        const el  = {
-          type: event.type, id: event.id, props: event.props,
-          x: pos[0], y: pos[1], opacity: 0, scale: 1,
-          color: event.props.color ?? (event.type === 'circle' ? '#3b82f6' : '#10b981'),
-          visible: true, zIndex: elements.size, glow: false,
-        }
-        elements.set(event.id, el)
-        scheduleAnimIn(el, t, tweens)
+    // ── Shape creation ───────────────────────────────────────────────────────
+    const shapeTypes = ['circle','ellipse','rect','polygon','star','bezier','path','line','arrow','connect','diagram','axes','plot-fn','plot-data','number-line','math-grid','vec-field']
+    if (shapeTypes.includes(type)) {
+      const pos = (event.props?.at !== undefined) ? resolveAt(event.props.at) : [event.props?.x ?? 0, event.props?.y ?? 0]
+      const el  = makeEl({
+        type, id: event.id, props: event.props ?? {},
+        x: pos[0], y: pos[1],
+        color: event.props?.color ?? defaultColor(type),
+      })
+      elements.set(event.id, el)
+      scheduleAnimIn(el, t)
+      return
+    }
+
+    if (type === 'text' || type === 'latex') {
+      const pos = resolveAt(event.props?.at)
+      const el  = makeEl({
+        type, id: event.id, props: event.props ?? {}, content: event.content ?? '',
+        x: pos[0], y: pos[1],
+        color: event.props?.color ?? 'white',
+      })
+      elements.set(event.id, el)
+      scheduleAnimIn(el, t)
+      return
+    }
+
+    if (type === 'code') {
+      const pos = resolveAt(event.props?.at)
+      const el  = makeEl({
+        type: 'code', id: event.id, props: event.props ?? {}, content: event.content ?? '',
+        x: pos[0], y: pos[1], color: 'white',
+      })
+      elements.set(event.id, el)
+      scheduleAnimIn(el, t)
+      return
+    }
+
+    if (type === 'image') {
+      const pos = resolveAt(event.props?.at)
+      const el  = makeEl({
+        type: 'image', id: event.id, props: event.props ?? {}, src: event.src,
+        x: pos[0], y: pos[1], color: '#333', loaded: false, imgEl: null,
+      })
+      elements.set(event.id, el)
+      const img = new Image()
+      img.crossOrigin = 'anonymous'
+      img.onload = () => { el.imgEl = img; el.loaded = true }
+      img.src = event.src
+      scheduleAnimIn(el, t)
+      return
+    }
+
+    if (type === 'svg') {
+      const pos = resolveAt(event.props?.at)
+      const el  = makeEl({
+        type: 'svg', id: event.id, props: event.props ?? {}, markup: event.markup,
+        x: pos[0], y: pos[1], color: '#333', loaded: false, imgEl: null,
+      })
+      elements.set(event.id, el)
+      const blob = new Blob([event.markup], { type: 'image/svg+xml' })
+      const url  = URL.createObjectURL(blob)
+      const img  = new Image()
+      img.onload = () => { el.imgEl = img; el.loaded = true; URL.revokeObjectURL(url) }
+      img.onerror= () => URL.revokeObjectURL(url)
+      img.src = url
+      scheduleAnimIn(el, t)
+      return
+    }
+
+    // ── Scene & visibility ────────────────────────────────────────────────────
+    switch (type) {
+      case 'scene':
+        elements.forEach(el => scheduleFadeout(el, t, 0.35))
+        break
+
+      case 'fadeout':
+        if (event.target === 'all') elements.forEach(el => { if (el.visible) scheduleFadeout(el, t) })
+        else { const el = elements.get(event.target); if (el) scheduleFadeout(el, t) }
+        break
+
+      case 'fadein': {
+        const el = elements.get(event.target)
+        if (el) { el.visible = true; scheduleAnimIn(el, t) }
         break
       }
 
-      case 'text': {
-        const pos = resolveAt(event.props.at, config)
-        const el  = {
-          type: 'text', id: event.id, props: event.props, content: event.content,
-          x: pos[0], y: pos[1], opacity: 0, scale: 1,
-          color: event.props.color ?? 'white',
-          visible: true, zIndex: elements.size,
-        }
-        elements.set(event.id, el)
-        scheduleAnimIn(el, t, tweens)
-        break
-      }
+      case 'show': { const el = elements.get(event.id); if (el) { el.visible = true; scheduleAnimIn(el, t) } break }
+      case 'hide': { const el = elements.get(event.id); if (el) scheduleFadeout(el, t) break }
 
-      case 'line':
-      case 'arrow': {
-        const el = {
-          type: event.type, id: event.id, props: event.props,
-          x: 0, y: 0, opacity: 0, scale: 1,
-          color: event.props.color ?? '#888',
-          visible: true, zIndex: elements.size,
-        }
-        elements.set(event.id, el)
-        scheduleAnimIn(el, t, tweens)
-        break
-      }
-
-      case 'connect': {
-        const el = {
-          type: 'connect', id: event.id, props: event.props,
-          x: 0, y: 0, opacity: 0, scale: 1, flowOffset: 0,
-          color: event.props.color ?? '#555',
-          visible: true, zIndex: elements.size,
-        }
-        elements.set(event.id, el)
-        scheduleAnimIn(el, t, tweens)
-        break
-      }
-
-      case 'annotate': {
-        const el = {
-          type: 'annotate', id: event.id, props: event.props,
-          x: 0, y: 0, opacity: 0, scale: 1,
-          color: event.props.color ?? '#f59e0b',
-          visible: true, zIndex: elements.size,
-        }
-        elements.set(event.id, el)
-        scheduleAnimIn(el, t, tweens)
-        break
-      }
-
-      case 'fadeout': {
-        if (event.target === 'all') elements.forEach(el => scheduleFadeout(el, t, tweens))
-        else {
-          const el = elements.get(event.target)
-          if (el) scheduleFadeout(el, t, tweens)
-        }
-        break
-      }
-
-      case 'scene': {
-        elements.forEach(el => scheduleFadeout(el, t, tweens, 0.3))
-        break
-      }
-
-      case 'show': {
-        const el = elements.get(event.id)
-        if (el) { el.visible = true; scheduleAnimIn(el, t, tweens) }
-        break
-      }
-
-      case 'hide': {
-        const el = elements.get(event.id)
-        if (el) scheduleFadeout(el, t, tweens)
-        break
-      }
-
-      case 'highlight': {
-        const el = elements.get(event.element)
-        if (!el) break
-        const orig = el.color
-        addTween(tweens, { type: 'color', element: el, to: event.color ?? '#f59e0b', duration: 0.18, startTime: t })
-        el.glow = true
-        if (event.duration) {
-          addTween(tweens, { type: 'color', element: el, to: orig, duration: 0.18, startTime: t + event.duration })
-          addTween(tweens, { type: 'glow',  element: el, to: false, duration: 0.1,  startTime: t + event.duration + 0.2 })
-        }
-        break
-      }
-
+      // ── Transform ──────────────────────────────────────────────────────────
       case 'move': {
-        const el = elements.get(event.element)
-        if (!el) break
-        const to = resolveAt(event.to, config)
-        addTween(tweens, {
-          type: 'posXY', element: el,
-          fromX: el.x, fromY: el.y, toX: to[0], toY: to[1],
-          duration: event.duration ?? 0.8, startTime: t, easing: event.easing ?? 'ease-out',
+        const targets = expandTargets(event.element)
+        targets.forEach(el => {
+          const to = resolveAt(event.to)
+          addTween({ type:'posXY', element:el, fromX:el.x, fromY:el.y, toX:to[0], toY:to[1],
+                     duration:event.duration??0.8, startTime:t, easing:event.easing??'easeOutCubic' })
         })
         break
       }
 
       case 'scale': {
+        const targets = expandTargets(event.element)
+        targets.forEach(el =>
+          addTween({ type:'scale', element:el, from:el.scale, to:event.to??1,
+                     duration:event.duration??0.5, startTime:t, easing:event.easing??'easeOutCubic' })
+        )
+        break
+      }
+
+      case 'rotate': {
         const el = elements.get(event.element)
+        if (el) addTween({ type:'rotation', element:el, from:el.rotation??0,
+          to:(el.rotation??0) + (event.degrees??90)*(Math.PI/180),
+          duration:event.duration??0.5, startTime:t })
+        break
+      }
+
+      case 'morph': {
+        const el = elements.get(event.target)
         if (!el) break
-        addTween(tweens, { type: 'scale', element: el, from: el.scale, to: event.to ?? 1, duration: event.duration ?? 0.5, startTime: t })
+        scheduleFadeout(el, t, event.duration??0.5)
+        const newEl = makeEl({ ...el, id: event.target+'__morph',
+          props: { ...el.props, ...(event.to ?? {}) },
+          color: event.to?.color ?? el.color,
+          type: event.to?.type ?? el.type,
+          opacity: 0,
+        })
+        elements.set(event.target, newEl)
+        addTween({ type:'opacity', element:newEl, from:0, to:1, duration:event.duration??0.5, startTime:t })
         break
       }
 
@@ -453,125 +341,463 @@ export function startRender(canvas, opts = {}) {
         const a = elements.get(id1), b = elements.get(id2)
         if (!a || !b) break
         const dur = event.duration ?? 0.4
-        addTween(tweens, { type: 'posXY', element: a, fromX: a.x, fromY: a.y, toX: b.x, toY: b.y, duration: dur, startTime: t })
-        addTween(tweens, { type: 'posXY', element: b, fromX: b.x, fromY: b.y, toX: a.x, toY: a.y, duration: dur, startTime: t })
+        addTween({ type:'posXY', element:a, fromX:a.x, fromY:a.y, toX:b.x, toY:b.y, duration:dur, startTime:t })
+        addTween({ type:'posXY', element:b, fromX:b.x, fromY:b.y, toX:a.x, toY:a.y, duration:dur, startTime:t })
         break
       }
 
-      case 'disconnect': {
+      // ── Visual effects ─────────────────────────────────────────────────────
+      case 'highlight': {
+        const el = elements.get(event.element)
+        if (!el) break
+        const orig = el.color
+        el.glow = true
+        addTween({ type:'color', element:el, to:event.color??'#f59e0b', duration:0.18, startTime:t })
+        if (event.duration) {
+          addTween({ type:'color', element:el, to:orig, duration:0.18, startTime:t+event.duration })
+          addTween({ type:'glow', element:el, to:false, duration:0.01, startTime:t+event.duration+0.2 })
+        }
+        break
+      }
+
+      case 'glow': {
+        const el = elements.get(event.element)
+        if (el) {
+          el.glow = true
+          if (event.duration) addTween({ type:'glow', element:el, to:false, duration:0.01, startTime:t+event.duration })
+        }
+        break
+      }
+
+      case 'flash': {
+        const el = elements.get(event.element)
+        if (!el) break
+        const color = event.color ?? '#ffffff'
+        const orig  = el.color
+        const n     = event.times ?? 3
+        for (let i = 0; i < n; i++) {
+          addTween({ type:'color', element:el, to:color, duration:0.08, startTime:t+i*0.2 })
+          addTween({ type:'color', element:el, to:orig,  duration:0.08, startTime:t+i*0.2+0.1 })
+        }
+        break
+      }
+
+      case 'shake': {
+        const targets = expandTargets(event.element)
+        targets.forEach(el =>
+          addTween({ type:'shake', element:el, amplitude:event.amplitude??8,
+                     frequency:event.frequency??22, duration:event.duration??0.6, startTime:t })
+        )
+        break
+      }
+
+      case 'pulse': {
+        const targets = expandTargets(event.element)
+        targets.forEach(el =>
+          addTween({ type:'pulse', element:el, amplitude:event.amplitude??0.18,
+                     frequency:event.frequency??1.8, duration:event.duration??2, startTime:t })
+        )
+        break
+      }
+
+      case 'trace': {
+        const el = elements.get(event.element)
+        if (el) {
+          el.drawProgress = 0
+          addTween({ type:'draw-progress', element:el, from:0, to:1, duration:event.duration??1, startTime:t })
+        }
+        break
+      }
+
+      case 'spotlight': {
+        const el = elements.get(event.element)
+        sl.active  = true
+        sl.element = event.element
+        sl.radius  = event.radius ?? 160
+        sl.opacity = event.opacity ?? 0.76
+        addTween({ type:'spotlight-opacity', from:0, to:sl.opacity, duration:0.4, startTime:t })
+        if (event.duration) {
+          addTween({ type:'spotlight-opacity', from:sl.opacity, to:0, duration:0.4, startTime:t+event.duration,
+                     onComplete: () => { sl.active = false } })
+        }
+        break
+      }
+
+      // ── Camera ─────────────────────────────────────────────────────────────
+      case 'zoom-in': {
+        const targetScale = event.level ?? 2
+        const el = event.element ? elements.get(event.element) : null
+        const toX = el ? -el.x * targetScale : vp.x
+        const toY = el ? -el.y * targetScale : vp.y
+        addTween({ type:'vp-scale', from:vp.scale, to:targetScale, duration:event.duration??1, startTime:t })
+        addTween({ type:'vp-pos',   fromX:vp.x, fromY:vp.y, toX, toY, duration:event.duration??1, startTime:t })
+        break
+      }
+
+      case 'zoom-out': {
+        const toScale = event.level ?? 1
+        addTween({ type:'vp-scale', from:vp.scale, to:toScale, duration:event.duration??1, startTime:t })
+        addTween({ type:'vp-pos',   fromX:vp.x, fromY:vp.y, toX:0, toY:0, duration:event.duration??1, startTime:t })
+        break
+      }
+
+      case 'pan': {
+        const to = resolveAt(event.to)
+        addTween({ type:'vp-pos', fromX:vp.x, fromY:vp.y, toX:-to[0]*vp.scale, toY:-to[1]*vp.scale,
+                   duration:event.duration??1, startTime:t })
+        break
+      }
+
+      case 'focus': {
+        const el = elements.get(event.element)
+        if (!el) break
+        const toScale = event.level ?? 2
+        addTween({ type:'vp-scale', from:vp.scale, to:toScale, duration:event.duration??1, startTime:t })
+        addTween({ type:'vp-pos',   fromX:vp.x, fromY:vp.y, toX:-el.x*toScale, toY:-el.y*toScale, duration:event.duration??1, startTime:t })
+        break
+      }
+
+      case 'reset-camera': {
+        addTween({ type:'vp-scale', from:vp.scale, to:1,    duration:event.duration??1, startTime:t })
+        addTween({ type:'vp-pos',   fromX:vp.x, fromY:vp.y, toX:0, toY:0, duration:event.duration??1, startTime:t })
+        break
+      }
+
+      // ── Groups ──────────────────────────────────────────────────────────────
+      case 'group':
+        groups.set(event.id, new Set(event.ids))
+        break
+      case 'ungroup':
+        groups.delete(event.id)
+        break
+
+      // ── Layout ─────────────────────────────────────────────────────────────
+      case 'layout':
+        applyLayout(event, t)
+        break
+
+      // ── Connections ─────────────────────────────────────────────────────────
+      case 'disconnect':
         elements.forEach(el => {
           if (el.type === 'connect' &&
              (el.props.from === event.from || !event.from) &&
              (el.props.to   === event.to   || !event.to)) {
-            scheduleFadeout(el, t, tweens)
+            scheduleFadeout(el, t)
           }
         })
         break
-      }
+
+      // ── Export ──────────────────────────────────────────────────────────────
+      case 'export-video':
+        if (!recorder) recorder = startRecording(canvas, { fps: config.fps, filename: event.filename, ...event.opts })
+        break
+
+      case 'export-frame':
+        exportFrameAt = { filename: event.filename, opts: event.opts }
+        break
     }
   }
 
-  // ── Tween updater ────────────────────────────────────────────────────────────
+  // Expand a target which may be an id, array of ids, or group id
+  function expandTargets(target) {
+    if (!target) return []
+    if (Array.isArray(target)) return target.map(id => elements.get(id)).filter(Boolean)
+    if (groups.has(target))    return [...groups.get(target)].map(id => elements.get(id)).filter(Boolean)
+    const el = elements.get(target)
+    return el ? [el] : []
+  }
+
+  function defaultColor(type) {
+    if (type === 'text' || type === 'latex') return 'white'
+    if (type === 'circle') return '#3b82f6'
+    if (type === 'line' || type === 'arrow' || type === 'connect') return '#888'
+    return '#10b981'
+  }
+
+  // ── Tween updater ──────────────────────────────────────────────────────────
 
   function updateTweens(t) {
-    for (let i = tweens.length - 1; i >= 0; i--) {
-      const tw      = tweens[i]
+    for (let i = tweens.length-1; i >= 0; i--) {
+      const tw = tweens[i]
       const elapsed = t - tw.startTime
       if (elapsed < 0) continue
-      const raw     = Math.min(1, elapsed / tw.duration)
+      const raw = Math.min(1, elapsed / tw.duration)
 
       switch (tw.type) {
-        case 'opacity': {
-          const e = easeOutCubic(raw)
-          tw.element.opacity = lerp(tw.from, tw.to, e)
+        case 'opacity':
+          tw.element.opacity = lerp(tw.from, tw.to, applyEase(tw.easing??'easeOutCubic', raw))
           break
-        }
-        case 'fadeout': {
-          tw.element.opacity = 1 - easeOutCubic(raw)
+        case 'fadeout':
+          tw.element.opacity = lerp(1, 0, applyEase('easeOutCubic', raw))
           if (raw >= 1) tw.element.visible = false
           break
-        }
-        case 'scale': {
-          const e = tw.easing === 'outBack' ? easeOutBack(raw) : easeOutCubic(raw)
-          tw.element.scale = lerp(tw.from, tw.to, e)
+        case 'scale':
+          tw.element.scale = lerp(tw.from, tw.to, applyEase(tw.easing??'easeOutCubic', raw))
           break
-        }
-        case 'posY': {
-          tw.element.y = lerp(tw.from, tw.to, easeOutCubic(raw))
+        case 'posY':
+          tw.element.y = lerp(tw.from, tw.to, applyEase('easeOutCubic', raw))
           break
-        }
         case 'posXY': {
-          const e = applyEasing(tw.easing, raw)
+          const e = applyEase(tw.easing??'easeOutCubic', raw)
           tw.element.x = lerp(tw.fromX, tw.toX, e)
           tw.element.y = lerp(tw.fromY, tw.toY, e)
           break
         }
-        case 'color': {
+        case 'rotation':
+          tw.element.rotation = lerp(tw.from, tw.to, applyEase('easeOutCubic', raw))
+          break
+        case 'color':
           if (raw >= 1) tw.element.color = tw.to
           break
-        }
-        case 'glow': {
-          if (raw >= 1) tw.element.glow = tw.to
+        case 'glow':
+          if (raw >= 1) { tw.element.glow = tw.to; if (tw.onComplete) tw.onComplete() }
+          break
+        case 'draw-progress':
+          tw.element.drawProgress = lerp(tw.from, tw.to, applyEase('easeInOut', raw))
+          break
+        case 'write-reveal':
+          tw.element.writeProgress = Math.floor(lerp(0, tw.totalChars, applyEase('linear', raw)))
+          break
+        case 'type-reveal':
+          tw.element.typeProgress = Math.floor(lerp(0, tw.totalChars, applyEase('linear', raw)))
+          break
+        case 'shake': {
+          const progress = raw
+          tw.element.shakeX = tw.amplitude * Math.sin(elapsed * tw.frequency * Math.PI * 2) * (1 - progress)
           break
         }
+        case 'pulse':
+          tw.element.scale = 1 + tw.amplitude * Math.sin(elapsed * tw.frequency * Math.PI * 2)
+          break
+        case 'vp-scale':
+          vp.scale = lerp(tw.from, tw.to, applyEase('easeInOut', raw))
+          break
+        case 'vp-pos': {
+          const e = applyEase('easeInOut', raw)
+          vp.x = lerp(tw.fromX, tw.toX, e)
+          vp.y = lerp(tw.fromY, tw.toY, e)
+          break
+        }
+        case 'spotlight-opacity':
+          sl.opacity = lerp(tw.from, tw.to, applyEase('easeOutCubic', raw))
+          if (raw >= 1 && tw.onComplete) tw.onComplete()
+          break
       }
 
-      if (raw >= 1) tweens.splice(i, 1)
+      if (raw >= 1 && tw.type !== 'pulse' && tw.type !== 'shake') {
+        tweens.splice(i, 1)
+      }
+      if (raw >= 1 && (tw.type === 'shake')) {
+        tw.element.shakeX = 0
+        tweens.splice(i, 1)
+      }
     }
 
-    // Advance flow animations
+    // Advance flow offsets
     elements.forEach(el => {
-      if (el.type === 'connect' && el.props.flow && el.visible && el.opacity > 0.3) {
-        el.flowOffset = ((el.flowOffset ?? 0) + 0.006) % 1
+      if ((el.type === 'connect' || el.type === 'arrow') && el.props?.flow && el.visible && el.opacity > 0.1) {
+        el.flowOffset = ((el.flowOffset ?? 0) + 0.005) % 1
+      }
+      // Plot progress animation
+      if ((el.type === 'plot-fn' || el.type === 'plot-data') && el.props?.animate && el.plotProgress < 1) {
+        el.plotProgress = Math.min(1, el.plotProgress + 0.008)
       }
     })
   }
 
-  // ── Draw ─────────────────────────────────────────────────────────────────────
+  // ── Draw ───────────────────────────────────────────────────────────────────
 
   function draw(t) {
-    const w = config.width, h = config.height
+    const W = config.width, H = config.height
+    ctx.clearRect(0, 0, W, H)
 
     // Background
     ctx.fillStyle = config.background
-    ctx.fillRect(0, 0, w, h)
+    ctx.fillRect(0, 0, W, H)
 
     // Subtle center glow
-    const grd = ctx.createRadialGradient(w/2, h/2, 0, w/2, h/2, w * 0.65)
-    grd.addColorStop(0, 'rgba(59,130,246,0.04)')
+    const grd = ctx.createRadialGradient(W/2, H/2, 0, W/2, H/2, W*0.6)
+    grd.addColorStop(0, 'rgba(59,130,246,0.035)')
     grd.addColorStop(1, 'rgba(0,0,0,0)')
     ctx.fillStyle = grd
-    ctx.fillRect(0, 0, w, h)
+    ctx.fillRect(0, 0, W, H)
 
-    // Center-origin transform
+    // Apply viewport
     ctx.save()
-    ctx.translate(w / 2, h / 2)
+    ctx.translate(W/2 + vp.x, H/2 + vp.y)
+    ctx.scale(vp.scale, vp.scale)
 
-    const sorted = [...elements.values()].sort((a, b) => a.zIndex - b.zIndex)
+    const sorted = [...elements.values()].sort((a,b) => a.zIndex - b.zIndex)
 
     for (const el of sorted) {
-      if (!el.visible || el.opacity <= 0.005) continue
+      if (!el.visible || el.opacity <= 0.004) continue
       ctx.save()
       ctx.globalAlpha = Math.max(0, Math.min(1, el.opacity))
       ctx.shadowBlur  = 0
       ctx.shadowColor = 'transparent'
+      drawEl(ctx, el, t)
+      ctx.restore()
+    }
 
-      switch (el.type) {
-        case 'circle':   drawCircle(ctx, el, config);                                break
-        case 'rect':     drawRect(ctx, el, config);                                  break
-        case 'text':     drawText(ctx, el, config);                                  break
-        case 'line':     drawLine(ctx, el);                                          break
-        case 'arrow':    drawArrow(ctx, el);                                         break
-        case 'connect':  drawConnect(ctx, el, elements, config, t);                  break
-        case 'annotate': drawAnnotate(ctx, el, elements, config);                    break
+    // Spotlight overlay
+    if (sl.active && sl.opacity > 0.01) {
+      const slEl = sl.element ? elements.get(sl.element) : null
+      ctx.save()
+      ctx.fillStyle = `rgba(0,0,0,${sl.opacity})`
+      ctx.beginPath()
+      ctx.rect(-W/2, -H/2, W, H)
+      if (slEl) {
+        ctx.arc(slEl.x, slEl.y, sl.radius, 0, Math.PI*2, true)
       }
+      ctx.fill('evenodd')
       ctx.restore()
     }
 
     ctx.restore()
+
+    // Export frame capture
+    if (exportFrameAt) {
+      captureFrame(canvas, exportFrameAt.filename)
+      exportFrameAt = null
+    }
   }
 
-  // ── Animation loop ────────────────────────────────────────────────────────────
+  function drawEl(ctx, el, t) {
+    switch (el.type) {
+      case 'circle':      drawCircle(ctx, el, config, elements); break
+      case 'ellipse':     drawEllipse(ctx, el, config); break
+      case 'rect':        drawRect(ctx, el, config, elements); break
+      case 'polygon':     drawPolygon(ctx, el, config); break
+      case 'star':        drawStar(ctx, el, config); break
+      case 'bezier':      drawBezier(ctx, el, config); break
+      case 'path':        drawPath(ctx, el, config); break
+      case 'text':        drawText(ctx, el, config); break
+      case 'latex':       drawLatex(ctx, el, config); break
+      case 'code':        drawCode(ctx, el, config); break
+      case 'line':        drawLine(ctx, el, config); break
+      case 'arrow':       drawArrow(ctx, el, config, elements); break
+      case 'connect':     drawConnect(ctx, el, config, elements); break
+      case 'annotate':    drawAnnotate(ctx, el, config, elements); break
+      case 'image':       drawImage(ctx, el, config); break
+      case 'svg':         drawSvgEl(ctx, el, config); break
+      case 'diagram':     drawDiagram(ctx, el, config); break
+      case 'axes':        drawAxes(ctx, el, config); break
+      case 'plot-fn':     drawPlot(ctx, el, config, elements); break
+      case 'plot-data':   drawPlotData(ctx, el, config, elements); break
+      case 'number-line': drawNumberLine(ctx, el, config); break
+      case 'math-grid':   drawMathGrid(ctx, el, config); break
+      case 'vec-field':   drawVectorField(ctx, el, config); break
+    }
+  }
+
+  // ── Inline draw for image & svg ───────────────────────────────────────────
+
+  function drawImage(ctx, el) {
+    const w = el.props.width ?? 200
+    ctx.save()
+    ctx.translate(el.x + (el.shakeX??0), el.y)
+    ctx.rotate(el.rotation ?? 0)
+    ctx.scale(el.scale, el.scale)
+    if (el.loaded && el.imgEl) {
+      const h = el.props.height ?? w * (el.imgEl.naturalHeight / el.imgEl.naturalWidth)
+      if (el.props.radius) {
+        ctx.save()
+        ctx.beginPath()
+        roundRectPath(ctx, -w/2, -h/2, w, h, el.props.radius)
+        ctx.clip()
+      }
+      ctx.drawImage(el.imgEl, -w/2, -(el.props.height ?? h)/2, w, el.props.height ?? h)
+      if (el.props.radius) ctx.restore()
+    } else {
+      ctx.strokeStyle = 'rgba(255,255,255,0.2)'
+      ctx.lineWidth = 1
+      ctx.strokeRect(-w/2, -(el.props.height??w)/2, w, el.props.height??w)
+      ctx.fillStyle = 'rgba(255,255,255,0.05)'
+      ctx.fillRect(-w/2, -(el.props.height??w)/2, w, el.props.height??w)
+    }
+    ctx.restore()
+  }
+
+  function drawSvgEl(ctx, el) {
+    const size = el.props.size ?? 200
+    ctx.save()
+    ctx.translate(el.x + (el.shakeX??0), el.y)
+    ctx.rotate(el.rotation ?? 0)
+    ctx.scale(el.scale, el.scale)
+    if (el.loaded && el.imgEl) {
+      ctx.drawImage(el.imgEl, -size/2, -size/2, size, size)
+    } else {
+      ctx.strokeStyle = 'rgba(255,255,255,0.2)'
+      ctx.strokeRect(-size/2, -size/2, size, size)
+    }
+    ctx.restore()
+  }
+
+  // ── LaTeX (KaTeX via DOM → SVG → Canvas) ──────────────────────────────────
+
+  function drawLatex(ctx, el) {
+    if (!el._rendered) {
+      el._rendered = true
+      renderLatex(el)
+    }
+    if (el._imgEl && el._imgLoaded) {
+      const w = el._imgEl.naturalWidth  * ((el.props.size ?? 64) / 100)
+      const h = el._imgEl.naturalHeight * ((el.props.size ?? 64) / 100)
+      ctx.save()
+      ctx.translate(el.x + (el.shakeX??0), el.y)
+      ctx.rotate(el.rotation ?? 0)
+      ctx.scale(el.scale, el.scale)
+      // Apply writeProgress clipping
+      if (el.writeProgress !== undefined && el._totalChars) {
+        const frac = el.writeProgress / el._totalChars
+        ctx.save()
+        ctx.beginPath()
+        ctx.rect(-w/2, -h/2, w * frac, h)
+        ctx.clip()
+      }
+      ctx.drawImage(el._imgEl, -w/2, -h/2, w, h)
+      if (el.writeProgress !== undefined) ctx.restore()
+      ctx.restore()
+    } else if (!el._imgEl) {
+      // Fallback: styled text
+      ctx.save()
+      ctx.translate(el.x + (el.shakeX??0), el.y)
+      ctx.font = `italic ${el.props.size ?? 36}px ${config.defaultFont}`
+      ctx.fillStyle = el.color
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(el.content, 0, 0)
+      ctx.restore()
+    }
+  }
+
+  function renderLatex(el) {
+    const katex = window.katex
+    if (!katex) return  // no KaTeX loaded; fallback text used in drawLatex
+    try {
+      const html = katex.renderToString(el.content, { throwOnError: false, displayMode: true, output: 'html' })
+      const svg  = htmlToSvg(html, el.props.color ?? 'white')
+      const blob = new Blob([svg], { type: 'image/svg+xml' })
+      const url  = URL.createObjectURL(blob)
+      const img  = new Image()
+      img.onload = () => { el._imgEl = img; el._imgLoaded = true; el._totalChars = el.content.length; URL.revokeObjectURL(url) }
+      img.onerror= () => URL.revokeObjectURL(url)
+      img.src = url
+    } catch (_) {}
+  }
+
+  function htmlToSvg(html, color) {
+    return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+      <foreignObject width="1000" height="200">
+        <div xmlns="http://www.w3.org/1999/xhtml"
+             style="display:inline-block;color:${color};font-size:48px;font-family:KaTeX_Main,serif;padding:8px;">
+          ${html}
+        </div>
+      </foreignObject>
+    </svg>`
+  }
+
+  // ── Animation loop ─────────────────────────────────────────────────────────
 
   function frame(ts) {
     if (!startTs) startTs = ts
@@ -581,17 +807,39 @@ export function startRender(canvas, opts = {}) {
     updateTweens(t)
     draw(t)
 
-    if (t < totalDuration + 0.5) {
+    if (t < totalDur + 0.5) {
       rafId = requestAnimationFrame(frame)
-    } else if (looping) {
-      elements.clear()
-      tweens.length = 0
-      nextIdx  = 0
-      startTs  = null
-      rafId = requestAnimationFrame(frame)
+    } else {
+      if (recorder) { stopRecording(recorder); recorder = null }
+      if (looping) {
+        elements.clear(); tweens.length = 0
+        nextIdx = 0; startTs = null
+        vp.x = 0; vp.y = 0; vp.scale = 1
+        sl.active = false
+        rafId = requestAnimationFrame(frame)
+      }
     }
   }
 
+  // Playback controls (returned for external use)
+  let paused = false, pauseTs = 0, pauseOffset = 0
+
+  if (opts.controls) attachControls(canvas)
+
+  function attachControls(canvas) {
+    // Expose via canvas dataset for external buttons
+    canvas.dataset.narrate = 'ready'
+    canvas._narratePause  = () => { if (!paused) { paused = true;  pauseTs = performance.now() } }
+    canvas._narrateResume = () => { if (paused)  { paused = false; pauseOffset += performance.now() - pauseTs; startTs += performance.now() - pauseTs } }
+    canvas._narrateSeek   = (sec) => { startTs = performance.now() - sec*1000 }
+  }
+
   rafId = requestAnimationFrame(frame)
-  return { stop: () => cancelAnimationFrame(rafId) }
+
+  return {
+    stop:   () => cancelAnimationFrame(rafId),
+    pause:  () => canvas._narratePause?.(),
+    resume: () => canvas._narrateResume?.(),
+    seek:   (s) => canvas._narrateSeek?.(s),
+  }
 }
