@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NarrateJS — System Design: Netflix</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.10/dist/katex.min.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.10/dist/katex.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #03030d;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100dvh;
+      font-family: 'Inter', system-ui, sans-serif;
+    }
+    .wrap {
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 0 0 1px rgba(255,255,255,0.05), 0 40px 100px rgba(0,0,0,0.8);
+    }
+    canvas { display: block; }
+    nav {
+      margin-top: 16px;
+      display: flex;
+      gap: 16px;
+      font-size: 13px;
+      color: #334155;
+    }
+    nav a {
+      color: #3b82f6;
+      text-decoration: none;
+    }
+    nav a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div class="wrap"><canvas id="canvas"></canvas></div>
+  <nav>
+    <a href="./index.html">← Gallery</a>
+    <span>System Design — Netflix · NarrateJS</span>
+  </nav>
+  <script type="module" src="./system-design.js"></script>
+</body>
+</html>

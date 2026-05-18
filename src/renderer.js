@@ -291,7 +291,7 @@ export function startRender(canvas, opts = {}) {
       }
 
       case 'show': { const el = elements.get(event.id); if (el) { el.visible = true; scheduleAnimIn(el, t) } break }
-      case 'hide': { const el = elements.get(event.id); if (el) scheduleFadeout(el, t) break }
+      case 'hide': { const el = elements.get(event.id); if (el) scheduleFadeout(el, t); break }
 
       // ── Transform ──────────────────────────────────────────────────────────
       case 'move': {
