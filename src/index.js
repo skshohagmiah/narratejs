@@ -3,14 +3,45 @@ import { timeline } from './timeline.js'
 // ── ID factory ────────────────────────────────────────────────────────────────
 let _seq = 0
 export const uid = (p) => `${p}-${++_seq}`
+
+const _CREATION_TYPES = new Set([
+  'circle','ellipse','rect','polygon','star','bezier','path','line','arrow',
+  'connect','diagram','axes','text','latex','code','image','svg',
+  'plot-fn','plot-data','number-line','math-grid','vec-field',
+])
+
 export function push(event) {
   timeline.events.push({ time: timeline.clock, ...event })
+  // Track when the last scheduled animation will finish (used by afterAnim)
+  const defaultDur = timeline.config.defaultAnimDuration ?? 0.65
+  let end = timeline.clock
+  if (_CREATION_TYPES.has(event.type)) {
+    const delay = event.props?.animDelay ?? 0
+    let dur = event.props?.animDuration ?? defaultDur
+    // type/write animations can be longer than animDuration
+    if (event.type === 'code' && event.props?.animate === 'type') {
+      dur = Math.max(dur, (event.content?.length ?? 0) * 0.028)
+    } else if ((event.type === 'text' || event.type === 'latex') && event.props?.animate === 'write') {
+      dur = Math.max(dur, (event.content?.length ?? 0) * 0.04)
+    }
+    end = timeline.clock + dur + delay
+  } else if (event.duration != null) {
+    end = timeline.clock + event.duration
+  }
+  if (end > timeline._lastAnimEnd) timeline._lastAnimEnd = end
 }
 
 // ── Config & timing ───────────────────────────────────────────────────────────
 export function configure(opts) { Object.assign(timeline.config, opts) }
 export function wait(seconds)   { timeline.clock += seconds }
 export function scene(name)     { push({ type: 'scene', name }) }
+
+/** Advance clock to when the last queued animation finishes, then add an optional gap. */
+export function afterAnim(seconds = 0) {
+  const end = timeline._lastAnimEnd
+  if (end > timeline.clock) timeline.clock = end
+  if (seconds > 0) timeline.clock += seconds
+}
 
 // ── Basic shapes ──────────────────────────────────────────────────────────────
 export function circle(props)            { push({ type: 'circle',  id: props.id ?? uid('circle'),  props }) }

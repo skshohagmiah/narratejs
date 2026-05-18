@@ -74,8 +74,8 @@ export function startRender(canvas, opts = {}) {
 
   function scheduleAnimIn(el, t) {
     const anim  = el.props.animate ?? 'fadein'
-    const dur   = el.props.animDuration ?? 0.45
-    const delay = el.props.animDelay   ?? 0     // stagger support
+    const dur   = el.props.animDuration ?? config.defaultAnimDuration ?? 0.65
+    const delay = el.props.animDelay   ?? 0
     const st    = t + delay
 
     el.opacity = 0
@@ -746,7 +746,9 @@ export function startRender(canvas, opts = {}) {
     ctx.restore()
   }
 
-  // ── LaTeX (KaTeX via DOM → SVG → Canvas) ──────────────────────────────────
+  // ── LaTeX (MathJax v3 → real SVG paths → Canvas) ────────────────────────────
+  // MathJax produces proper SVG with path data (no foreignObject), so drawImage
+  // works without taint issues and naturalWidth/Height are set correctly.
 
   function drawLatex(ctx, el) {
     if (!el._rendered) {
@@ -754,13 +756,12 @@ export function startRender(canvas, opts = {}) {
       renderLatex(el)
     }
     if (el._imgEl && el._imgLoaded) {
-      const w = el._imgEl.naturalWidth  * ((el.props.size ?? 64) / 100)
-      const h = el._imgEl.naturalHeight * ((el.props.size ?? 64) / 100)
+      const w = el._imgEl.naturalWidth
+      const h = el._imgEl.naturalHeight
       ctx.save()
       ctx.translate(el.x + (el.shakeX??0), el.y)
       ctx.rotate(el.rotation ?? 0)
       ctx.scale(el.scale, el.scale)
-      // Apply writeProgress clipping
       if (el.writeProgress !== undefined && el._totalChars) {
         const frac = el.writeProgress / el._totalChars
         ctx.save()
@@ -772,11 +773,11 @@ export function startRender(canvas, opts = {}) {
       if (el.writeProgress !== undefined) ctx.restore()
       ctx.restore()
     } else if (!el._imgEl) {
-      // Fallback: styled text
+      // Fallback while loading or on error
       ctx.save()
       ctx.translate(el.x + (el.shakeX??0), el.y)
       ctx.font = `italic ${el.props.size ?? 36}px ${config.defaultFont}`
-      ctx.fillStyle = el.color
+      ctx.fillStyle = el.props.color ?? 'white'
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
       ctx.fillText(el.content, 0, 0)
@@ -785,29 +786,46 @@ export function startRender(canvas, opts = {}) {
   }
 
   function renderLatex(el) {
-    const katex = window.katex
-    if (!katex) return  // no KaTeX loaded; fallback text used in drawLatex
+    const MathJax = window.MathJax
+    if (!MathJax?.tex2svg) {
+      el._rendered = false   // retry next draw call until MathJax is ready
+      return
+    }
     try {
-      const html = katex.renderToString(el.content, { throwOnError: false, displayMode: true, output: 'html' })
-      const svg  = htmlToSvg(html, el.props.color ?? 'white')
-      const blob = new Blob([svg], { type: 'image/svg+xml' })
-      const url  = URL.createObjectURL(blob)
-      const img  = new Image()
-      img.onload = () => { el._imgEl = img; el._imgLoaded = true; el._totalChars = el.content.length; URL.revokeObjectURL(url) }
-      img.onerror= () => URL.revokeObjectURL(url)
-      img.src = url
-    } catch (_) {}
-  }
+      const wrapper  = MathJax.tex2svg(el.content, { display: true })
+      const svgNode  = wrapper.querySelector('svg')
+      if (!svgNode) return
 
-  function htmlToSvg(html, color) {
-    return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
-      <foreignObject width="1000" height="200">
-        <div xmlns="http://www.w3.org/1999/xhtml"
-             style="display:inline-block;color:${color};font-size:48px;font-family:KaTeX_Main,serif;padding:8px;">
-          ${html}
-        </div>
-      </foreignObject>
-    </svg>`
+      // Derive target pixel dimensions from the ex-based viewBox
+      const vb      = (svgNode.getAttribute('viewBox') ?? '0 0 10 5').split(/\s+/).map(Number)
+      const aspect  = vb[2] / Math.max(vb[3], 0.001)
+      const pH      = el.props.size ?? 80
+      const pW      = Math.round(pH * aspect)
+      svgNode.setAttribute('width',  pW + 'px')
+      svgNode.setAttribute('height', pH + 'px')
+
+      // Recolor — MathJax SVG uses currentColor; set it explicitly
+      const color = el.props.color ?? 'white'
+      svgNode.setAttribute('color', color)
+      svgNode.querySelectorAll('[fill="currentColor"]').forEach(n => n.setAttribute('fill', color))
+      // Remove any explicit black fills (dark-mode adjustment)
+      svgNode.querySelectorAll('[fill="#000"],[fill="black"]').forEach(n => n.setAttribute('fill', color))
+
+      const svgStr = new XMLSerializer().serializeToString(svgNode)
+      const blob   = new Blob([svgStr], { type: 'image/svg+xml' })
+      const url    = URL.createObjectURL(blob)
+      const img    = new Image()
+      img.onload  = () => {
+        el._imgEl = img; el._imgLoaded = true
+        el._totalChars = el.content.length
+        URL.revokeObjectURL(url)
+      }
+      img.onerror = () => { el._rendered = false; URL.revokeObjectURL(url) }
+      img.src = url
+    } catch (e) {
+      console.warn('NarrateJS: LaTeX render error', e)
+      el._rendered = false
+    }
   }
 
   // ── Animation loop ─────────────────────────────────────────────────────────
