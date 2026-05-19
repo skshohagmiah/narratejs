@@ -26,7 +26,8 @@ export function push(event) {
     }
     end = timeline.clock + dur + delay
   } else if (event.duration != null) {
-    end = timeline.clock + event.duration
+    // Cap at 8s — permanent-marker durations like 99 must not poison afterAnim()
+    end = timeline.clock + Math.min(event.duration, 8)
   }
   if (end > timeline._lastAnimEnd) timeline._lastAnimEnd = end
 }
@@ -55,7 +56,7 @@ export function bezier(props)            { push({ type: 'bezier',  id: props.id 
 export function path(props)              { push({ type: 'path',    id: props.id ?? uid('path'),    props }) }
 
 // content-first shapes
-export function text(content, props = {})  { push({ type: 'text',  id: props.id ?? uid('text'),  content, props }) }
+export function text(content, props = {})  { push({ type: 'text',  id: props.id ?? uid('text'),  content, props }) }x
 export function code(content, props = {})  { push({ type: 'code',  id: props.id ?? uid('code'),  content, props }) }
 export function latex(content, props = {}) { push({ type: 'latex', id: props.id ?? uid('latex'), content, props }) }
 export function image(src, props = {})     { push({ type: 'image', id: props.id ?? uid('image'), src, props }) }

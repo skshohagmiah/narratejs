@@ -67,11 +67,11 @@ text('Loops, conditions, functions — it all works naturally.', {
 })
 afterAnim(0.8)
 
-const vals  = [5, 2, 8, 1, 7, 3]
-const bw    = 78, bg = 14
+const vals   = [5, 2, 8, 1, 7, 3]
+const bw     = 78, bg = 14
 const startX = -(vals.length*(bw+bg)-bg) / 2 + bw/2
-const baseY = 60
-const hues  = [210, 260, 320, 40, 160, 190]
+const baseY  = 60
+const hues   = [210, 260, 320, 40, 160, 190]
 
 vals.forEach((v, i) => {
   rect({ id: `bar-${i}`, at: [startX + i*(bw+bg), baseY - (v*24)/2],
@@ -82,23 +82,38 @@ vals.forEach((v, i) => {
 })
 afterAnim(0.6)
 
-let arr = [...vals]
-for (let j = 0; j < arr.length - 1; j++) {
-  highlight({ element: `bar-${j}`,     color: '#f87171', duration: 0.35 })
-  highlight({ element: `bar-${j + 1}`, color: '#f87171', duration: 0.35 })
-  wait(0.25)
-  if (arr[j] > arr[j + 1]) {
-    const xA = startX + j*(bw+bg), xB = startX + (j+1)*(bw+bg)
-    move({ element: `bar-${j}`,     to: [xB, baseY - (arr[j]    *24)/2], duration: 0.38 })
-    move({ element: `bar-${j + 1}`, to: [xA, baseY - (arr[j+1]  *24)/2], duration: 0.38 })
-    move({ element: `bl-${j}`,      to: [xB, baseY - arr[j]    *24 - 18], duration: 0.38 })
-    move({ element: `bl-${j + 1}`,  to: [xA, baseY - arr[j+1]  *24 - 18], duration: 0.38 })
-    ;[arr[j], arr[j+1]] = [arr[j+1], arr[j]]
-    wait(0.45)
+// Full O(n²) bubble sort.
+// posToBar[p] = bar element ID currently sitting at screen position p.
+// This lets move() always target the right element even after prior swaps.
+const sortArr  = [...vals]
+const posToBar = [0, 1, 2, 3, 4, 5]
+
+for (let i = 0; i < sortArr.length - 1; i++) {
+  for (let j = 0; j < sortArr.length - 1 - i; j++) {
+    const bA = posToBar[j], bB = posToBar[j + 1]
+    highlight({ element: `bar-${bA}`, color: '#f87171', duration: 0.30 })
+    highlight({ element: `bar-${bB}`, color: '#f87171', duration: 0.30 })
+    wait(0.28)
+    if (sortArr[j] > sortArr[j + 1]) {
+      const xA = startX + j*(bw+bg),    xB = startX + (j+1)*(bw+bg)
+      move({ element: `bar-${bA}`, to: [xB, baseY - sortArr[j]*24/2],       duration: 0.36 })
+      move({ element: `bar-${bB}`, to: [xA, baseY - sortArr[j+1]*24/2],     duration: 0.36 })
+      move({ element: `bl-${bA}`,  to: [xB, baseY - sortArr[j]*24   - 18],  duration: 0.36 })
+      move({ element: `bl-${bB}`,  to: [xA, baseY - sortArr[j+1]*24 - 18],  duration: 0.36 })
+      ;[posToBar[j],  posToBar[j+1]]  = [posToBar[j+1],  posToBar[j]]
+      ;[sortArr[j],   sortArr[j+1]]   = [sortArr[j+1],   sortArr[j]]
+      wait(0.44)
+    } else {
+      wait(0.16)
+    }
   }
+  // Largest unsorted element has bubbled to its final position — turn it green
+  highlight({ element: `bar-${posToBar[sortArr.length - 1 - i]}`, color: '#4ade80', duration: 99 })
+  wait(0.2)
 }
-highlight({ element: `bar-${arr.length - 1}`, color: '#4ade80', duration: 99 })
-wait(2.0)
+// Last remaining element is also in place
+highlight({ element: `bar-${posToBar[0]}`, color: '#4ade80', duration: 99 })
+wait(2.2)
 fadeout('all')
 wait(0.7)
 
