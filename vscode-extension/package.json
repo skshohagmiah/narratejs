@@ -1,0 +1,53 @@
+{
+  "name": "narratejs-preview",
+  "displayName": "NarrateJS Preview",
+  "description": "Live animation preview for NarrateJS — updates as you code",
+  "version": "0.1.0",
+  "publisher": "narratejs",
+  "engines": { "vscode": "^1.80.0" },
+  "categories": ["Visualization", "Other"],
+  "activationEvents": [],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "narratejs.showPreview",
+        "title": "NarrateJS: Show Preview",
+        "icon": "$(play)"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "narratejs.showPreview",
+        "key": "ctrl+alt+n",
+        "mac": "cmd+alt+n",
+        "when": "editorTextFocus"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "narratejs.showPreview",
+          "when": "resourceExtname == .js",
+          "group": "navigation"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "NarrateJS Preview",
+      "properties": {
+        "narratejs.autoRefresh": {
+          "type": "string",
+          "enum": ["onChange", "onSave", "never"],
+          "default": "onSave",
+          "description": "When to automatically refresh the preview panel"
+        },
+        "narratejs.debounceMs": {
+          "type": "number",
+          "default": 600,
+          "description": "Debounce delay in ms when autoRefresh is 'onChange'"
+        }
+      }
+    }
+  }
+}
